@@ -1,0 +1,269 @@
+<style>
+  .dg-zoom-container {
+    max-width: 100%;
+    border: 1px solid var(--border-color, #ccc);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--background-secondary, #fafafa);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    user-select: none;
+    touch-action: none;
+  }
+  .dg-zoom-container.is-svg {
+    width: 100%;
+    height: 600px;
+    margin: 25px 0;
+  }
+  .dg-zoom-container.is-raster {
+    width: fit-content;
+    min-height: 200px;
+    margin: 25px auto;
+    padding: 10px;
+  }
+  .dg-zoom-container.is-fullscreen {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    z-index: 9999 !important;
+    background: rgba(15, 15, 15, 0.95) !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+  .dg-zoom-btn {
+    position: absolute;
+    top: 15px;
+    z-index: 100;
+    padding: 6px 12px;
+    font-size: 13px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    border: none;
+    border-radius: 20px;
+    cursor: pointer;
+    font-family: sans-serif;
+    transition: opacity 0.2s, background 0.2s;
+  }
+  .dg-zoom-btn:hover {
+    background: rgba(0, 0, 0, 0.92);
+  }
+  .dg-zoom-btn-full {
+    left: 15px;
+  }
+  .dg-zoom-btn-full.active {
+    background: #8e2524;
+  }
+  .dg-zoom-btn-full.active:hover {
+    background: #a82c2b;
+  }
+  .dg-zoom-btn-reset {
+    right: 15px;
+    display: none;
+  }
+</style>
+
+<script>
+  (function () {
+    function initImageZoom() {
+      const selector = [
+        'img[src*=".svg"]',
+        '.excalidraw-svg',
+        '.markdown-preview-view img',
+        '.markdown-rendered img',
+        'article img'
+      ].join(', ');
+
+      const images = document.querySelectorAll(selector);
+
+      images.forEach((img) => {
+        // Защита от повторной инициализации
+        if (img.dataset.zoomInitialized) return;
+
+        const isSvg = img.matches('img[src*=".svg"], .excalidraw-svg');
+
+        // Пропускаем мелкие иконки и эмодзи для растровых картинок
+        if (!isSvg && img.clientWidth > 0 && img.clientWidth < 45 && img.clientHeight < 45) {
+          return;
+        }
+
+        img.dataset.zoomInitialized = 'true';
+        img.draggable = false;
+        img.addEventListener('dragstart', (e) => e.preventDefault());
+        img.style.cursor = 'zoom-in';
+        img.style.transformOrigin = '0 0';
+
+        const viewContainer = document.createElement('div');
+        viewContainer.className = `dg-zoom-container ${isSvg ? 'is-svg' : 'is-raster'}`;
+
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'dg-zoom-btn dg-zoom-btn-reset';
+        resetBtn.innerHTML = '🎯 Сбросить зум';
+
+        const fullBtn = document.createElement('button');
+        fullBtn.type = 'button';
+        fullBtn.className = 'dg-zoom-btn dg-zoom-btn-full';
+        fullBtn.innerHTML = '🔍 На весь экран';
+
+        img.parentNode.insertBefore(viewContainer, img);
+        viewContainer.appendChild(img);
+        viewContainer.appendChild(resetBtn);
+        viewContainer.appendChild(fullBtn);
+
+        let scale = 1;
+        let isDragging = false;
+        let isFullscreen = false;
+        let startX = 0;
+        let startY = 0;
+        let translateX = 0;
+        let translateY = 0;
+        let defaultX = 0;
+        let defaultY = 0;
+        let hasMoved = false;
+
+        function applyTransform(animate = false) {
+          img.style.transition = animate ? 'transform 0.15s ease-out' : 'none';
+          img.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+          resetBtn.style.display = scale > 1.01 ? 'block' : 'none';
+          img.style.cursor = scale > 1.01 || isFullscreen ? 'move' : 'zoom-in';
+        }
+
+        function resetToCenter(animate = false) {
+          scale = 1;
+          // Используем clientWidth/Height, так как они не искажаются текущим scale
+          defaultX = (viewContainer.clientWidth - img.clientWidth) / 2;
+          defaultY = (viewContainer.clientHeight - img.clientHeight) / 2;
+          translateX = defaultX;
+          translateY = defaultY;
+          applyTransform(animate);
+        }
+
+        if (img.complete && img.clientWidth > 0) {
+          resetToCenter(false);
+        } else {
+          img.addEventListener('load', () => resetToCenter(false));
+        }
+
+        window.addEventListener('resize', () => {
+          if (!isDragging && scale === 1) {
+            resetToCenter(false);
+          }
+        });
+
+        function toggleFullscreen() {
+          isFullscreen = !isFullscreen;
+          if (isFullscreen) {
+            viewContainer.classList.add('is-fullscreen');
+            fullBtn.classList.add('active');
+            fullBtn.innerHTML = '❌ Закрыть';
+            document.body.style.overflow = 'hidden'; // Блокируем прокрутку фона
+          } else {
+            viewContainer.classList.remove('is-fullscreen');
+            fullBtn.classList.remove('active');
+            fullBtn.innerHTML = '🔍 На весь экран';
+            document.body.style.overflow = '';
+          }
+          // Даем браузеру пересчитать размеры контейнера и центрируем картинку
+          requestAnimationFrame(() => resetToCenter(false));
+        }
+
+        fullBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleFullscreen();
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && isFullscreen) {
+            toggleFullscreen();
+          }
+        });
+
+        // Масштабирование колесиком мыши в точку курсора
+        viewContainer.addEventListener('wheel', (e) => {
+          e.preventDefault();
+
+          const rect = viewContainer.getBoundingClientRect();
+          const mouseX = e.clientX - rect.left;
+          const mouseY = e.clientY - rect.top;
+
+          const imageTargetX = (mouseX - translateX) / scale;
+          const imageTargetY = (mouseY - translateY) / scale;
+
+          const zoomIntensity = 1.2;
+          let newScale = e.deltaY < 0 ? scale * zoomIntensity : scale / zoomIntensity;
+
+          newScale = Math.min(Math.max(1, newScale), 8); // Ограничение от 1x до 8x
+
+          if (newScale <= 1.02) {
+            resetToCenter(false);
+          } else {
+            scale = newScale;
+            translateX = mouseX - imageTargetX * scale;
+            translateY = mouseY - imageTargetY * scale;
+            applyTransform(false);
+          }
+        }, { passive: false });
+
+        // Перетаскивание мышкой
+        viewContainer.addEventListener('mousedown', (e) => {
+          if (e.target.tagName === 'BUTTON') return;
+          if (scale <= 1.01 && !isFullscreen) return;
+          e.preventDefault();
+          isDragging = true;
+          hasMoved = false;
+          startX = e.clientX - translateX;
+          startY = e.clientY - translateY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!isDragging) return;
+          hasMoved = true;
+          translateX = e.clientX - startX;
+          translateY = e.clientY - startY;
+          applyTransform(false);
+        });
+
+        window.addEventListener('mouseup', () => {
+          isDragging = false;
+        });
+
+        // Быстрый зум 2x по клику на картинку
+        img.addEventListener('click', (e) => {
+          if (hasMoved) return;
+
+          if (scale <= 1.01) {
+            const rect = viewContainer.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const imageTargetX = (mouseX - translateX) / scale;
+            const imageTargetY = (mouseY - translateY) / scale;
+
+            scale = 2;
+            translateX = mouseX - imageTargetX * scale;
+            translateY = mouseY - imageTargetY * scale;
+            applyTransform(true);
+          }
+        });
+
+        resetBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          resetToCenter(true);
+        });
+      });
+    }
+
+    if (document.readyState === 'complete') {
+      initImageZoom();
+    } else {
+      window.addEventListener('load', initImageZoom);
+    }
+  })();
+</script>
